@@ -1,0 +1,5 @@
+{
+  "name": "RSS Flow - Intelligent Feed Generator",
+  "description": "Generate valid RSS feeds from any website URL or topic using AI-powered analysis. Includes dashboard management and embeddable widgets.",
+  "requestFramePermissions": []
+}
