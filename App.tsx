@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Layout from './components/Layout';
 import FeedGenerator from './components/FeedGenerator';
 import Dashboard from './components/Dashboard';
@@ -7,7 +7,8 @@ import Login from './components/Login';
 import { AppView, FeedData } from './types';
 import { Rss, ArrowLeft } from 'lucide-react';
 import WidgetPreview from './components/WidgetPreview';
-import { convertToXml } from './services/openaiService';
+import { convertToXml, generateFeedFromUrl as generateOpenAI } from './services/openaiService';
+import { generateFeedFromGemini } from './services/geminiService';
 
 const App: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -43,13 +44,20 @@ const App: React.FC = () => {
   }, [feeds]);
 
   const handleSaveFeed = (feed: FeedData) => {
-    setFeeds(prev => [feed, ...prev]);
+    setFeeds(prev => {
+      // Avoid duplicate feeds with same original URL if possible, or just add
+      const exists = prev.find(f => f.id === feed.id);
+      if (exists) return prev;
+      return [feed, ...prev];
+    });
     setCurrentView(AppView.DASHBOARD);
   };
 
   const handleDeleteFeed = (id: string) => {
     if (window.confirm("Apakah Anda yakin ingin menghapus feed ini?")) {
-      setFeeds(prev => prev.filter(f => f.id !== id));
+      const updatedFeeds = feeds.filter(f => f.id !== id);
+      setFeeds(updatedFeeds);
+      localStorage.setItem('rss_feeds', JSON.stringify(updatedFeeds));
     }
   };
 
@@ -57,6 +65,38 @@ const App: React.FC = () => {
     setSelectedFeed(feed);
     setCurrentView(AppView.DETAILS);
   };
+
+  const handleRefreshFeed = useCallback(async (oldFeed: FeedData) => {
+    const geminiKey = localStorage.getItem('gemini_api_key') || "";
+    const openaiKey = localStorage.getItem('openai_api_key') || "";
+
+    try {
+      let updatedFeed: FeedData;
+      
+      // Heuristic to decide which provider to use for refresh if not stored
+      // Default to Gemini as it's typically faster for search-based refreshes
+      // In a real app, we'd store the provider in the feed metadata
+      const useOpenAI = openaiKey && !geminiKey; 
+
+      if (useOpenAI) {
+        updatedFeed = await generateOpenAI(oldFeed.originalUrl, openaiKey);
+      } else {
+        updatedFeed = await generateFeedFromGemini(oldFeed.originalUrl, geminiKey);
+      }
+
+      // Maintain ID and other metadata
+      const finalized = {
+        ...updatedFeed,
+        id: oldFeed.id, // Keep the same ID
+        title: oldFeed.title, // User might prefer their title if we allowed editing
+      };
+
+      setFeeds(prev => prev.map(f => f.id === oldFeed.id ? finalized : f));
+    } catch (err) {
+      console.error(`Refresh failed for ${oldFeed.id}:`, err);
+      throw err;
+    }
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('rssflow_auth');
@@ -129,6 +169,7 @@ const App: React.FC = () => {
             onDelete={handleDeleteFeed} 
             onViewFeed={handleViewFeed}
             onCreateNew={() => setCurrentView(AppView.GENERATOR)}
+            onRefreshFeed={handleRefreshFeed}
           />
         );
     }
