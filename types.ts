@@ -1,3 +1,4 @@
+
 export interface RssItem {
   title: string;
   link: string;
@@ -28,6 +29,7 @@ export interface WidgetConfig {
 export type AIProvider = 'openai' | 'gemini';
 
 export enum AppView {
+  LOGIN = 'LOGIN',
   DASHBOARD = 'DASHBOARD',
   GENERATOR = 'GENERATOR',
   DETAILS = 'DETAILS'

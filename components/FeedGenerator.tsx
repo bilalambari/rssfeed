@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { generateFeedFromUrl as generateOpenAI, convertToXml } from '../services/openaiService';
 import { generateFeedFromGemini } from '../services/geminiService';
 import { FeedData, AIProvider } from '../types';
-import { Loader2, FileCode, ArrowRight, Save, Globe, Zap, Bot, Key } from 'lucide-react';
+import { Loader2, FileCode, ArrowRight, Save, Globe, Zap, Bot, Key, History, X, Search } from 'lucide-react';
 import WidgetPreview from './WidgetPreview';
 
 interface FeedGeneratorProps {
@@ -18,20 +18,33 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
   const [openaiKey, setOpenaiKey] = useState('');
   const [showKeyInput, setShowKeyInput] = useState(false);
 
+  // History State
+  const [history, setHistory] = useState<string[]>([]);
+
+  // Generation State
   const [isLoading, setIsLoading] = useState(false);
+  const [status, setStatus] = useState<string>('');
   const [generatedFeed, setGeneratedFeed] = useState<FeedData | null>(null);
   const [activeTab, setActiveTab] = useState<'xml' | 'widget'>('widget');
   const [error, setError] = useState<string | null>(null);
 
-  // Load keys from localStorage on mount
+  // Load data from localStorage on mount
   useEffect(() => {
     const savedGemini = localStorage.getItem('gemini_api_key');
     const savedOpenAI = localStorage.getItem('openai_api_key');
+    const savedHistory = localStorage.getItem('search_history');
+
     if (savedGemini) setGeminiKey(savedGemini);
     if (savedOpenAI) setOpenaiKey(savedOpenAI);
+    if (savedHistory) {
+      try {
+        setHistory(JSON.parse(savedHistory));
+      } catch (e) {
+        setHistory([]);
+      }
+    }
   }, []);
 
-  // Save keys to localStorage when changed
   const handleKeyChange = (key: string, type: 'gemini' | 'openai') => {
     if (type === 'gemini') {
       setGeminiKey(key);
@@ -42,6 +55,27 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
     }
   };
 
+  const addToHistory = (item: string) => {
+    const trimmedItem = item.trim();
+    if (!trimmedItem) return;
+    
+    setHistory(prev => {
+      const filtered = prev.filter(i => i.toLowerCase() !== trimmedItem.toLowerCase());
+      const newHistory = [trimmedItem, ...filtered].slice(0, 8);
+      localStorage.setItem('search_history', JSON.stringify(newHistory));
+      return newHistory;
+    });
+  };
+
+  const clearHistoryItem = (e: React.MouseEvent, item: string) => {
+    e.stopPropagation();
+    setHistory(prev => {
+      const newHistory = prev.filter(i => i !== item);
+      localStorage.setItem('search_history', JSON.stringify(newHistory));
+      return newHistory;
+    });
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
@@ -49,22 +83,23 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
     setIsLoading(true);
     setError(null);
     setGeneratedFeed(null);
+    setStatus('Preparing generation...');
 
     try {
       let feed: FeedData;
       
       if (provider === 'openai') {
-        if (!openaiKey && !process.env.API_KEY) {
-           // Optional: Warn if no key provided, but service might have default
-        }
-        feed = await generateOpenAI(url, openaiKey);
+        feed = await generateOpenAI(url, openaiKey, (s) => setStatus(s));
       } else {
-        feed = await generateFeedFromGemini(url, geminiKey);
+        feed = await generateFeedFromGemini(url, geminiKey, (s) => setStatus(s));
       }
       
       setGeneratedFeed(feed);
+      addToHistory(url);
+      setStatus('Success!');
     } catch (err: any) {
-      setError(err.message || "An unexpected error occurred.");
+      setError(err.message || "An unexpected error occurred during generation.");
+      setStatus('');
     } finally {
       setIsLoading(false);
     }
@@ -77,61 +112,51 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-20">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-slate-900 mb-2">Create New Feed</h1>
-        <p className="text-slate-500">Transform any website URL or topic into a structured RSS feed using AI.</p>
+      <div className="flex justify-between items-end">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 mb-2">Create New Feed</h1>
+          <p className="text-slate-500">Transform topics or URLs into smart RSS feeds.</p>
+        </div>
       </div>
 
-      {/* Input Section */}
+      {/* Main Form */}
       <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
         <form onSubmit={handleGenerate} className="space-y-6">
           
           {/* Provider Selection */}
           <div className="flex flex-col sm:flex-row gap-4">
              <label 
-               className={`flex-1 flex items-center p-4 border rounded-xl cursor-pointer transition-all ${provider === 'gemini' ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-200 hover:border-slate-300'}`}
+               className={`flex-1 flex items-center p-4 border rounded-xl cursor-pointer transition-all ${provider === 'gemini' ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500 shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}
                onClick={() => setProvider('gemini')}
              >
                 <div className="bg-white p-2 rounded-full shadow-sm mr-3 text-blue-600">
                   <Zap size={20} fill="currentColor" />
                 </div>
-                <div>
+                <div className="flex-1">
                   <div className="font-semibold text-slate-900">Google Gemini</div>
-                  <div className="text-xs text-slate-500">Free Tier Friendly • Live Search Data</div>
+                  <div className="text-xs text-slate-500">Best for general topics & search</div>
                 </div>
-                <input 
-                  type="radio" 
-                  name="provider" 
-                  checked={provider === 'gemini'} 
-                  onChange={() => setProvider('gemini')} 
-                  className="ml-auto accent-blue-600"
-                />
+                <input type="radio" checked={provider === 'gemini'} readOnly className="ml-auto accent-blue-600" />
              </label>
 
              <label 
-               className={`flex-1 flex items-center p-4 border rounded-xl cursor-pointer transition-all ${provider === 'openai' ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-slate-200 hover:border-slate-300'}`}
+               className={`flex-1 flex items-center p-4 border rounded-xl cursor-pointer transition-all ${provider === 'openai' ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500 shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}
                onClick={() => setProvider('openai')}
              >
                 <div className="bg-white p-2 rounded-full shadow-sm mr-3 text-emerald-600">
                   <Bot size={20} />
                 </div>
-                <div>
+                <div className="flex-1">
                   <div className="font-semibold text-slate-900">OpenAI (GPT)</div>
-                  <div className="text-xs text-slate-500">Advanced Analysis • Web Scraping</div>
+                  <div className="text-xs text-slate-500">Best for specific URL scraping</div>
                 </div>
-                <input 
-                  type="radio" 
-                  name="provider" 
-                  checked={provider === 'openai'} 
-                  onChange={() => setProvider('openai')} 
-                  className="ml-auto accent-emerald-600"
-                />
+                <input type="radio" checked={provider === 'openai'} readOnly className="ml-auto accent-emerald-600" />
              </label>
           </div>
 
-          {/* API Key Input (Conditional) */}
+          {/* API Key Input */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
             <div className="flex items-center justify-between mb-2">
               <label className="text-sm font-semibold text-slate-700 flex items-center">
@@ -143,123 +168,156 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
                 onClick={() => setShowKeyInput(!showKeyInput)}
                 className="text-xs text-blue-600 hover:underline"
               >
-                {showKeyInput ? 'Hide Key' : 'Show/Edit Key'}
+                {showKeyInput ? 'Hide Settings' : 'Configure API Key'}
               </button>
             </div>
             
-            {(showKeyInput || (!geminiKey && provider === 'gemini') || (!openaiKey && provider === 'openai')) ? (
+            {(showKeyInput || (provider === 'gemini' && !geminiKey) || (provider === 'openai' && !openaiKey)) && (
               <div className="space-y-2">
                 <input
                   type="password"
                   value={provider === 'gemini' ? geminiKey : openaiKey}
                   onChange={(e) => handleKeyChange(e.target.value, provider === 'gemini' ? 'gemini' : 'openai')}
-                  placeholder={`Paste your ${provider === 'gemini' ? 'Gemini' : 'OpenAI'} API Key here starting with ${provider === 'gemini' ? 'AI...' : 'sk-...'}`}
-                  className="block w-full rounded-lg border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-2.5"
+                  placeholder={`Enter ${provider === 'gemini' ? 'Gemini' : 'OpenAI'} Key...`}
+                  className="block w-full rounded-lg border-slate-200 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 bg-white"
                 />
-                <p className="text-[10px] text-slate-500">
-                  <span className="font-semibold text-amber-600">Note:</span> Your key is stored locally in your browser for convenience. We do not save it on any server.
+                <p className="text-[10px] text-slate-400">
+                  Your key is stored locally in your browser.
                 </p>
               </div>
-            ) : (
-              <div className="flex items-center text-sm text-emerald-600 bg-emerald-50 border border-emerald-100 px-3 py-2 rounded-lg">
+            )}
+            {!(showKeyInput || (provider === 'gemini' && !geminiKey) || (provider === 'openai' && !openaiKey)) && (
+              <div className="text-xs text-emerald-600 flex items-center">
                 <div className="w-2 h-2 bg-emerald-500 rounded-full mr-2"></div>
-                API Key configured
+                API Key configured locally
               </div>
             )}
           </div>
 
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Globe className="h-5 w-5 text-slate-500" />
+          {/* Main Search Input */}
+          <div className="space-y-4">
+            <div className="flex flex-col md:flex-row gap-4">
+              <div className="flex-1 relative group">
+                <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                  <Search className={`h-5 w-5 ${isLoading ? 'text-blue-500 animate-pulse' : 'text-slate-400'}`} />
+                </div>
+                <input
+                  type="text"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder={provider === 'gemini' ? "e.g. 'SpaceX News' or 'Tech Trends'" : "e.g. 'https://techcrunch.com'"}
+                  className="pl-12 block w-full rounded-xl border-slate-200 bg-slate-50 border focus:bg-white focus:border-blue-500 focus:ring-blue-500 sm:text-lg py-5 transition-all text-slate-900 font-medium"
+                />
               </div>
-              <input
-                type="text"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder={provider === 'gemini' ? "Enter topic (e.g., 'Climate Change') or URL" : "Paste URL to scrape or topic"}
-                className="pl-10 block w-full rounded-xl border-slate-200 bg-slate-50 border focus:bg-white focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-4 transition-all text-slate-900 placeholder:text-slate-400 font-medium"
-              />
+              <button
+                type="submit"
+                disabled={isLoading || !url}
+                className={`inline-flex items-center justify-center px-10 py-5 border border-transparent text-lg font-bold rounded-xl shadow-lg text-white focus:outline-none transition-all active:scale-95 disabled:opacity-50 disabled:active:scale-100 ${provider === 'gemini' ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="animate-spin -ml-1 mr-3 h-6 w-6" />
+                    Processing...
+                  </>
+                ) : (
+                  <>
+                    Generate
+                    <ArrowRight className="ml-2 h-6 w-6" />
+                  </>
+                )}
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={isLoading || !url}
-              className={`inline-flex items-center justify-center px-8 py-4 border border-transparent text-base font-medium rounded-xl shadow-sm text-white focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all ${provider === 'gemini' ? 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-500' : 'bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500'}`}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="animate-spin -ml-1 mr-2 h-5 w-5" />
-                  Generating...
-                </>
-              ) : (
-                <>
-                  Generate Feed
-                  <ArrowRight className="ml-2 h-5 w-5" />
-                </>
-              )}
-            </button>
+
+            {/* Granular Feedback Status */}
+            {isLoading && status && (
+              <div className="flex items-center text-sm text-blue-600 font-medium animate-pulse">
+                <Loader2 size={14} className="animate-spin mr-2" />
+                {status}
+              </div>
+            )}
+
+            {/* History Tags */}
+            {history.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <div className="flex items-center text-xs font-bold text-slate-400 uppercase tracking-widest mr-2">
+                  <History size={14} className="mr-1" />
+                  Recent
+                </div>
+                {history.map((item, idx) => (
+                  <div 
+                    key={idx}
+                    onClick={() => setUrl(item)}
+                    className="group flex items-center bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors border border-slate-200"
+                  >
+                    <span className="truncate max-w-[120px]">{item}</span>
+                    <button 
+                      onClick={(e) => clearHistoryItem(e, item)}
+                      className="ml-2 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </form>
-        <div className="mt-4 flex flex-wrap gap-2 text-sm text-slate-500">
-          <span className="font-medium text-slate-700">Try:</span>
-          <button onClick={() => setUrl('https://news.google.com/search?q=minimalist%20bedroom&hl=en-US&gl=US&ceid=US%3Aen')} className="px-3 py-1 bg-slate-100 rounded-full hover:bg-slate-200 transition-colors text-slate-600 font-medium border border-slate-200">Minimalist Bedroom</button>
-          <button onClick={() => setUrl('Artificial Intelligence Trends')} className="px-3 py-1 bg-slate-100 rounded-full hover:bg-slate-200 transition-colors text-slate-600 border border-slate-200">AI Trends</button>
-        </div>
       </div>
 
-      {/* Error State */}
+      {/* Error Display */}
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 flex items-start">
-           <div className="mr-3 mt-0.5">⚠️</div>
-           <div>
-             <p className="font-bold">Generation Failed</p>
-             <p className="text-sm mt-1">{error}</p>
-             <p className="text-xs mt-2 opacity-75">Tip: Check if your API Key is correct.</p>
+        <div className="bg-red-50 border-l-4 border-red-500 rounded-xl p-5 text-red-800 animate-in fade-in slide-in-from-left-4">
+           <div className="flex items-start">
+             <div className="text-xl mr-3">⚠️</div>
+             <div className="flex-1">
+               <p className="font-bold mb-1">We hit a snag</p>
+               <p className="text-sm opacity-90">{error}</p>
+             </div>
+             <button onClick={() => setError(null)} className="text-red-400 hover:text-red-600">
+               <X size={20} />
+             </button>
            </div>
         </div>
       )}
 
       {/* Results Section */}
       {generatedFeed && (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-8 duration-700">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="text-xl font-bold text-slate-900">{generatedFeed.title}</h2>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${provider === 'gemini' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>
+              <div className="flex items-center space-x-3 mb-1">
+                <h2 className="text-2xl font-bold text-slate-900">{generatedFeed.title}</h2>
+                <div className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${provider === 'gemini' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>
                   {provider}
-                </span>
+                </div>
               </div>
-              <p className="text-slate-500 text-sm">{generatedFeed.items.length} items found • Updated just now</p>
+              <p className="text-slate-500 text-sm flex items-center">
+                <Globe size={14} className="mr-1.5" />
+                {generatedFeed.items.length} news items extracted successfully
+              </p>
             </div>
             <button
               onClick={handleSave}
-              className="flex items-center space-x-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors shadow-sm"
+              className="flex items-center space-x-2 px-6 py-3 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-all shadow-xl hover:-translate-y-1 active:translate-y-0"
             >
               <Save size={18} />
-              <span>Save to Dashboard</span>
+              <span className="font-bold">Save to Dashboard</span>
             </button>
           </div>
 
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="border-b border-slate-200 flex">
+            <div className="border-b border-slate-200 flex bg-slate-50/50">
               <button
                 onClick={() => setActiveTab('widget')}
-                className={`flex-1 py-4 text-sm font-medium text-center border-b-2 transition-colors ${activeTab === 'widget' ? 'border-blue-500 text-blue-600 bg-blue-50/50' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                className={`flex-1 py-4 text-sm font-bold text-center border-b-2 transition-all ${activeTab === 'widget' ? 'border-blue-500 text-blue-600 bg-white' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
               >
-                <div className="flex items-center justify-center space-x-2">
-                  <LayoutGeneratorIcon />
-                  <span>Widget Preview</span>
-                </div>
+                Widget Preview
               </button>
               <button
                 onClick={() => setActiveTab('xml')}
-                className={`flex-1 py-4 text-sm font-medium text-center border-b-2 transition-colors ${activeTab === 'xml' ? 'border-blue-500 text-blue-600 bg-blue-50/50' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                className={`flex-1 py-4 text-sm font-bold text-center border-b-2 transition-all ${activeTab === 'xml' ? 'border-blue-500 text-blue-600 bg-white' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
               >
-                <div className="flex items-center justify-center space-x-2">
-                  <FileCode size={18} />
-                  <span>XML Output</span>
-                </div>
+                XML Output
               </button>
             </div>
 
@@ -267,17 +325,21 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
               {activeTab === 'widget' ? (
                 <WidgetPreview feed={generatedFeed} />
               ) : (
-                <div className="relative">
-                   <div className="absolute right-4 top-4">
+                <div className="relative group">
+                   <div className="absolute right-4 top-4 opacity-0 group-hover:opacity-100 transition-opacity">
                       <button 
-                        onClick={() => navigator.clipboard.writeText(convertToXml(generatedFeed))}
-                        className="p-2 bg-slate-800 text-slate-300 rounded hover:bg-slate-700 transition-colors"
-                        title="Copy XML"
+                        onClick={() => {
+                          navigator.clipboard.writeText(convertToXml(generatedFeed));
+                          setStatus('Copied to clipboard!');
+                          setTimeout(() => setStatus(''), 2000);
+                        }}
+                        className="flex items-center space-x-2 px-3 py-1.5 bg-white/10 backdrop-blur-md text-white border border-white/20 rounded-lg text-xs font-bold hover:bg-white/20"
                       >
-                        <CopyIcon />
+                        <FileCode size={14} />
+                        <span>Copy XML</span>
                       </button>
                    </div>
-                  <pre className="bg-slate-900 text-slate-50 p-6 rounded-xl overflow-x-auto text-sm font-mono custom-scrollbar max-h-[500px]">
+                  <pre className="bg-slate-900 text-blue-300 p-8 rounded-2xl overflow-x-auto text-sm font-mono custom-scrollbar max-h-[600px] border border-slate-800 shadow-inner">
                     {convertToXml(generatedFeed)}
                   </pre>
                 </div>
@@ -289,21 +351,5 @@ const FeedGenerator: React.FC<FeedGeneratorProps> = ({ onSave }) => {
     </div>
   );
 };
-
-// Simple icons for local usage
-const LayoutGeneratorIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-    <line x1="3" y1="9" x2="21" y2="9"></line>
-    <line x1="9" y1="21" x2="9" y2="9"></line>
-  </svg>
-);
-
-const CopyIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-  </svg>
-);
 
 export default FeedGenerator;
